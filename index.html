@@ -67,7 +67,30 @@ h1 span{background:var(--pa);color:var(--dk);padding:0 8px}
 input[type=text],input[type=password]{font:inherit;font-weight:700;width:100%;padding:10px;border:3px solid var(--dk);background:var(--wh);color:var(--dk);margin-bottom:12px}
 .addq{display:flex;gap:10px;margin-bottom:20px}.addq input{margin:0;flex:1}
 .err{color:#b3261e;font-weight:800;margin-top:10px;min-height:1.2em}
+
+:root[data-theme=dark]{--dk:#c8f5d2;--md:#3fae85;--pa:#14503b;--pa2:#082a20;--wh:#0e3a2c;--warn:#8a6417}
+.att{flex-wrap:wrap}
+.sm{padding:4px 9px;font-size:.78rem;box-shadow:3px 3px 0 var(--dk);border-width:2px}
+.danger{background:#f4a6a0;color:#3a0d0a}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.chips{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.chip{background:var(--wh);border:3px solid var(--dk);box-shadow:3px 3px 0 var(--dk);padding:5px 10px;font-weight:800;font-size:.85rem}
+.chip b{background:var(--dk);color:var(--pa);padding:0 6px;margin-left:6px}
+.search{position:relative;margin-bottom:16px}.search input{margin:0}
+.sres{position:absolute;left:0;right:0;top:100%;z-index:15;background:var(--wh);border:0 solid var(--dk);box-shadow:6px 6px 0 var(--dk);max-height:0;overflow:auto;opacity:0;transition:max-height .3s,opacity .2s}
+.sres.open{max-height:360px;opacity:1;border-width:4px}
+.sr{padding:10px 12px;border-bottom:3px solid var(--dk);cursor:pointer}.sr:hover{background:var(--pa)}
+.badge{background:var(--dk);color:var(--pa);font-size:.7rem;padding:0 5px;margin-left:6px}
+.notes{background:var(--wh);border:3px solid var(--dk);padding:10px;margin:-4px 0 12px;display:grid;gap:8px;animation:slide .25s}
+.notes .row{display:flex;gap:8px;flex-wrap:wrap}
+.notes label{font-size:.75rem;font-weight:800;flex:1;min-width:90px}
+.notes input,.notes select,.notes textarea{font:inherit;font-weight:600;border:3px solid var(--dk);background:var(--pa2);color:var(--dk);padding:6px;width:100%}
+.vh a.btn{box-shadow:none}
 </style>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0b3d2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
 </head>
 <body>
 <div class="login" id="login"><div class="lbox"><h2>Answer Copy <span style="background:var(--dk);color:var(--pa);padding:0 6px">Vault</span></h2>
@@ -77,9 +100,12 @@ input[type=text],input[type=password]{font:inherit;font-weight:700;width:100%;pa
   <h1>Answer Copy <span>Vault</span></h1>
   <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
     <div class="drive"><button class="btn" id="dbtn"></button><div class="menu" id="menu"></div></div>
+    <button class="btn" id="theme" title="Dark mode">&#9790;</button>
     <button class="btn" id="out">Logout</button>
   </div>
 </header>
+<div class="chips" id="stats"></div>
+<div class="search"><input type="text" id="sq" placeholder="Search questions, copies, feedback..."><div class="sres" id="sres"></div></div>
 <div class="exams" id="exams"></div>
 <div class="tabs" id="tabs"></div>
 <div id="panel"></div>
@@ -87,16 +113,24 @@ input[type=text],input[type=password]{font:inherit;font-weight:700;width:100%;pa
 <div id="toast"><span id="tmsg"></span><button class="btn" id="tact" hidden></button></div>
 <input type="file" id="file" accept="application/pdf" hidden>
 <script>
-const API="https://answerwritng.onrender.com"; // <-- put your Render URL here
+const API="https://answerwritng.onrender.com";
 const EXAMS={upsc:{label:"UPSC Mains",tabs:["GS1","GS2","GS3","GS4","ESSAY","OPT"]},uppcs:{label:"UPPCS Mains",tabs:["GS1","GS2","GS3","GS4","ESSAY","GS5","GS6"]}};
 const tabName=t=>t==="OPT"?"Optional":t==="ESSAY"?"Essay":t.replace("GS","GS ");
 const special=(e,t)=>(e==="upsc"&&t==="OPT")||(e==="uppcs"&&(t==="GS5"||t==="GS6"));
-const S={e:"upsc",t:"GS1",d:null,open:null,view:null,up:null};
-let DRIVES={},QS=[],TOKEN=null;
+const S={e:"upsc",t:"GS1",d:null,open:null,view:null,up:null,notes:null};
+const J={"Content-Type":"application/json"};
+let DRIVES={},QS=[],ST=[],TOKEN=null;
 try{TOKEN=sessionStorage.getItem("tk")}catch(e){}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const dn=id=>DRIVES[id]?DRIVES[id].label:"another drive";
+fetch(API+"/health",{mode:"no-cors"}).catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+
+function setTheme(t){document.documentElement.dataset.theme=t;try{localStorage.setItem("th",t)}catch(e){}$("theme").innerHTML=t==="dark"?"&#9728;":"&#9790;"}
+let th="light";try{th=localStorage.getItem("th")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}
+setTheme(th);
+$("theme").onclick=()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark");
 
 async function api(path,opts={}){
   const h={...(opts.headers||{})};if(TOKEN)h.Authorization="Bearer "+TOKEN;
@@ -116,19 +150,25 @@ $("pw").onkeydown=e=>{if(e.key==="Enter")$("lbtn").click()};
 $("lbtn").onclick=async()=>{
   $("lerr").textContent="Waking server...";
   try{
-    const r=await fetch(API+"/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("pw").value})});
+    const r=await fetch(API+"/api/login",{method:"POST",headers:J,body:JSON.stringify({password:$("pw").value})});
     if(!r.ok)throw 0;
     TOKEN=(await r.json()).token;try{sessionStorage.setItem("tk",TOKEN)}catch(e){}
     $("lerr").textContent="";$("pw").value="";$("login").hidden=true;start();
   }catch(e){$("lerr").textContent="Wrong password or server unreachable."}
 };
 
+const cnt=(e,t)=>{const r=ST.find(x=>x._id.exam===e&&x._id.tab===t);return r?r.n:0};
+async function loadStats(){try{ST=await json("/api/stats")}catch(e){return}renderStats();renderTabs()}
+function renderStats(){
+  const sum=(a,k)=>a.reduce((x,r)=>x+r[k],0),cur=ST.filter(r=>r._id.exam===S.e),sc=sum(ST,"scoreSum"),mx=sum(ST,"maxSum");
+  $("stats").innerHTML=[["Total answers",sum(ST,"n")],[EXAMS[S.e].label,sum(cur,"n")],["Reviewed",sum(ST,"reviewed")],["Words",sum(ST,"words")],["Avg score",mx?Math.round(sc/mx*100)+"%":"-"]].map(([l,v])=>`<div class="chip">${l}<b>${v}</b></div>`).join("");
+}
 function renderExams(){
   $("exams").innerHTML=Object.keys(EXAMS).map(k=>`<button class="btn ${S.e===k?"on":""}" data-e="${k}">${EXAMS[k].label}</button>`).join("");
-  $("exams").querySelectorAll("button").forEach(b=>b.onclick=()=>{S.e=b.dataset.e;S.t=EXAMS[S.e].tabs[0];S.open=null;S.view=null;renderExams();renderTabs();loadQs()});
+  $("exams").querySelectorAll("button").forEach(b=>b.onclick=()=>{S.e=b.dataset.e;S.t=EXAMS[S.e].tabs[0];S.open=null;S.view=null;renderExams();renderTabs();renderStats();loadQs()});
 }
 function renderTabs(){
-  $("tabs").innerHTML=EXAMS[S.e].tabs.map(t=>`<button class="btn ${S.t===t?"on":""} ${special(S.e,t)?"sp":""}" data-t="${t}">${tabName(t)}</button>`).join("");
+  $("tabs").innerHTML=EXAMS[S.e].tabs.map(t=>`<button class="btn ${S.t===t?"on":""} ${special(S.e,t)?"sp":""}" data-t="${t}">${tabName(t)}<span class="badge">${cnt(S.e,t)}</span></button>`).join("");
   $("tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{S.t=b.dataset.t;S.open=null;S.view=null;renderTabs();loadQs()});
 }
 async function loadDrives(){
@@ -150,16 +190,31 @@ function renderDrive(){
     const {url}=await json("/api/auth-url?label="+encodeURIComponent(label));location.href=url;
   };
 }
-async function loadQs(){
-  QS=await json(`/api/questions?exam=${S.e}&tab=${S.t}`);
-  renderPanel();
+async function loadQs(){QS=await json(`/api/questions?exam=${S.e}&tab=${S.t}`);renderPanel()}
+
+function notesHtml(a){
+  const rv=a.status==="reviewed";
+  return `<div class="notes" data-nid="${a._id}"><div class="row">
+  <label>Score<input type="number" step="0.5" min="0" data-f="score" value="${typeof a.score==="number"?a.score:""}"></label>
+  <label>Out of<input type="number" min="1" data-f="maxScore" value="${a.maxScore||10}"></label>
+  <label>Words<input type="number" min="0" data-f="words" value="${a.words||0}"></label>
+  <label>Status<select data-f="status"><option value="pending" ${rv?"":"selected"}>Pending</option><option value="reviewed" ${rv?"selected":""}>Reviewed</option></select></label></div>
+  <label>Feedback / remarks<textarea rows="3" data-f="remarks">${esc(a.remarks||"")}</textarea></label>
+  <div class="tools"><button class="btn sm" data-act="saven" data-id="${a._id}">Save</button><button class="btn sm" data-act="rena" data-id="${a._id}">Rename copy</button><button class="btn sm danger" data-act="dela" data-id="${a._id}">Delete copy</button></div></div>`;
+}
+function attHtml(a){
+  const same=a.driveId===S.d,rv=a.status==="reviewed",sc=typeof a.score==="number"?` ${a.score}/${a.maxScore}`:"";
+  return `<div class="att" data-id="${a._id}"><span>&#128196; ${esc(a.fileName)}</span><span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="tag ${rv?"":"other"}">${rv?"Reviewed":"Pending"}${sc}</span><span class="tag ${same?"":"other"}">${esc(dn(a.driveId))}${same?"":" - switch"}</span><button class="btn sm" data-act="notes" data-id="${a._id}">Notes</button></span></div>`+(S.notes===a._id?notesHtml(a):"");
+}
+function viewer(){
+  const n=/\.pdf$/i.test(S.view.name)?S.view.name:S.view.name+".pdf";
+  return `<div class="viewer"><div class="vh"><span>${esc(S.view.name)}</span><span style="display:flex;gap:8px;align-items:center">${esc(S.view.drive)}<a class="btn sm" href="${S.view.url}" download="${esc(n)}">&#11015; Download</a><button class="btn sm" data-act="cv">Close</button></span></div><iframe src="${S.view.url}"></iframe></div>`;
 }
 function inner(q){
-  const body=q.att===undefined?`<p class="small">Loading...</p>`:
-    (q.att.map(a=>{const same=a.driveId===S.d;return `<div class="att" data-id="${a._id}"><span>&#128196; ${esc(a.fileName)}</span><span class="tag ${same?"":"other"}">${esc(dn(a.driveId))}${same?"":" - switch"}</span></div>`}).join("")||`<p class="small">No attempts yet.</p>`);
-  return body+`<button class="btn up" data-q="${q._id}">+ Upload to ${esc(dn(S.d))}</button>`+(S.view&&S.view.q===q._id?viewer():"");
+  const tools=`<div class="tools"><button class="btn sm" data-act="rq">Rename question</button><button class="btn sm danger" data-act="dq">Delete question</button></div>`;
+  const list=q.att===undefined?`<p class="small">Loading...</p>`:(q.att.map(attHtml).join("")||`<p class="small">No attempts yet.</p>`);
+  return tools+list+`<button class="btn up" data-q="${q._id}">+ Upload to ${esc(dn(S.d))}</button>`+(S.view&&S.view.q===q._id?viewer():"");
 }
-function viewer(){return `<div class="viewer"><div class="vh"><span>${esc(S.view.name)}</span><span>${esc(S.view.drive)}</span></div><iframe src="${S.view.url}"></iframe></div>`}
 function fillInner(q){
   const el=document.querySelector(`.q[data-id="${q._id}"]`);if(!el)return;
   el.querySelector(".inner").innerHTML=inner(q);
@@ -168,27 +223,71 @@ function fillInner(q){
 function renderPanel(){
   $("panel").innerHTML=`<div class="panel"><div class="addq"><input type="text" id="qtext" placeholder="Add a question to ${tabName(S.t)}..."><button class="btn" id="addq">+ Add</button></div>`+
   (QS.map((q,i)=>`<div class="q ${S.open===q._id?"open":""}" data-id="${q._id}">
-    <button class="qh"><span class="num">Q${i+1}</span><span>${esc(q.text)}</span><span class="cnt">${q.count} copies</span><span class="chev">&#9660;</span></button>
+    <button class="qh"><span class="num">Q${i+1}</span><span class="qt">${esc(q.text)}</span><span class="cnt">${q.count} copies</span><span class="chev">&#9660;</span></button>
     <div class="body"><div><div class="inner">${inner(q)}</div></div></div></div>`).join("")||`<p class="ph">No questions yet. Add one above.</p>`)+`</div>`;
 }
+async function openQ(id){
+  document.querySelectorAll(".q.open").forEach(x=>x.classList.remove("open"));
+  const el=document.querySelector(`.q[data-id="${id}"]`);if(!el)return;
+  el.classList.add("open");S.open=id;
+  const q=QS.find(x=>x._id===id);
+  if(q.att===undefined){q.att=await json("/api/attempts?question="+id);fillInner(q)}
+}
+const findAtt=id=>{for(const q of QS){const a=(q.att||[]).find(x=>x._id===id);if(a)return{q,a}}};
+function closeView(){if(S.view){URL.revokeObjectURL(S.view.url);S.view=null}}
+
+async function doAct(act,btn){
+  const id=btn.dataset.id,qel=btn.closest(".q"),q=QS.find(x=>x._id===qel.dataset.id);
+  if(act==="notes"){S.notes=S.notes===id?null:id;return fillInner(q)}
+  if(act==="cv"){closeView();return fillInner(q)}
+  if(act==="rq"){
+    const t=prompt("Rename question",q.text);if(!t||!t.trim()||t.trim()===q.text)return;
+    await api("/api/questions/"+q._id,{method:"PATCH",headers:J,body:JSON.stringify({text:t})});
+    q.text=t.trim();qel.querySelector(".qt").textContent=q.text;return;
+  }
+  if(act==="dq"){
+    if(!confirm("Delete this question and ALL its copies (also from Drive)?"))return;
+    await api("/api/questions/"+q._id,{method:"DELETE"});S.open=null;closeView();
+    toast("Question deleted");await loadQs();loadDrives();return loadStats();
+  }
+  const a=(q.att||[]).find(x=>x._id===id);if(!a)return;
+  if(act==="saven"){
+    const box=qel.querySelector(`.notes[data-nid="${id}"]`),g=f=>box.querySelector(`[data-f="${f}"]`).value;
+    const r=await api("/api/attempts/"+id,{method:"PATCH",headers:J,body:JSON.stringify({score:g("score"),maxScore:g("maxScore"),words:g("words"),status:g("status"),remarks:g("remarks")})});
+    if(!r.ok)return toast("Save failed");
+    Object.assign(a,await r.json());fillInner(q);toast("Saved");return loadStats();
+  }
+  if(act==="rena"){
+    const t=prompt("Rename copy",a.fileName);if(!t||!t.trim()||t.trim()===a.fileName)return;
+    const r=await api("/api/attempts/"+id,{method:"PATCH",headers:J,body:JSON.stringify({fileName:t})});
+    if(!r.ok)return toast("Rename failed");
+    Object.assign(a,await r.json());fillInner(q);return;
+  }
+  if(act==="dela"){
+    if(!confirm("Delete this copy? It is also removed from Drive."))return;
+    await api("/api/attempts/"+id,{method:"DELETE"});
+    q.att=q.att.filter(x=>x._id!==id);if(S.notes===id)S.notes=null;
+    if(S.view&&S.view.aid===id)closeView();
+    fillInner(q);toast("Copy deleted");loadDrives();return loadStats();
+  }
+}
 $("panel").addEventListener("click",async e=>{
-  const qh=e.target.closest(".qh"),att=e.target.closest(".att"),up=e.target.closest(".up");
+  const act=e.target.closest("[data-act]");
+  if(act){try{await doAct(act.dataset.act,act)}catch(x){if(x.message!=="auth")toast("Something went wrong")}return}
   if(e.target.id==="addq"){
     const text=$("qtext").value.trim();if(!text)return;
-    await api("/api/questions",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({exam:S.e,tab:S.t,text})});
+    await api("/api/questions",{method:"POST",headers:J,body:JSON.stringify({exam:S.e,tab:S.t,text})});
     return loadQs();
   }
+  const qh=e.target.closest(".qh"),att=e.target.closest(".att"),up=e.target.closest(".up");
   if(qh){
     const el=qh.parentElement,id=el.dataset.id,was=el.classList.contains("open");
-    document.querySelectorAll(".q.open").forEach(x=>x.classList.remove("open"));
-    S.open=was?null:id;if(was)return;
-    el.classList.add("open");
-    const q=QS.find(x=>x._id===id);
-    if(q.att===undefined){q.att=await json("/api/attempts?question="+id);fillInner(q)}
+    if(was){el.classList.remove("open");S.open=null}else openQ(id);
+    return;
   }
-  if(up){if(!S.d)return toast("Connect a drive first");S.up=up.dataset.q;$("file").click()}
+  if(up){if(!S.d)return toast("Connect a drive first");S.up=up.dataset.q;$("file").click();return}
   if(att){
-    const q=QS.find(x=>x._id===S.open),a=q.att.find(x=>x._id===att.dataset.id);
+    const f=findAtt(att.dataset.id);if(!f)return;const {q,a}=f;
     if(a.driveId!==S.d)return toast(`This copy is in ${dn(a.driveId)}.`,"Switch",()=>{S.d=a.driveId;renderDrive();showPdf(q,a)});
     showPdf(q,a);
   }
@@ -198,8 +297,8 @@ async function showPdf(q,a){
   const r=await api(`/api/pdf/${a._id}?driveId=${S.d}`);
   if(r.status===409){const c=(await r.json()).correctDrive;return toast(`This copy is in ${dn(c)}.`,"Switch",()=>{S.d=c;renderDrive();showPdf(q,a)})}
   if(!r.ok)return toast("Could not load PDF");
-  const prev=S.view&&QS.find(x=>x._id===S.view.q);if(S.view)URL.revokeObjectURL(S.view.url);
-  S.view={q:q._id,name:a.fileName,drive:dn(a.driveId),url:URL.createObjectURL(await r.blob())};
+  const prev=S.view&&QS.find(x=>x._id===S.view.q);closeView();
+  S.view={q:q._id,aid:a._id,name:a.fileName,drive:dn(a.driveId),url:URL.createObjectURL(await r.blob())};
   $("toast").classList.remove("show");
   if(prev&&prev!==q)fillInner(prev);fillInner(q);
 }
@@ -215,11 +314,28 @@ $("file").onchange=async e=>{
   }
   if(!r.ok)return toast("Upload failed");
   const q=QS.find(x=>x._id===S.up);q.att=await json("/api/attempts?question="+S.up);
-  fillInner(q);toast("Uploaded to "+dn(S.d));loadDrives();
+  fillInner(q);toast("Uploaded to "+dn(S.d));loadDrives();loadStats();
 };
+
+let sT;
+$("sq").oninput=()=>{clearTimeout(sT);sT=setTimeout(async()=>{
+  const v=$("sq").value.trim();if(v.length<2){$("sres").classList.remove("open");return}
+  let r;try{r=await json("/api/search?q="+encodeURIComponent(v))}catch(e){return}
+  $("sres").innerHTML=r.length?r.map(x=>`<div class="sr" data-e="${x.exam}" data-t="${x.tab}" data-id="${x._id}"><b>${esc(EXAMS[x.exam]?EXAMS[x.exam].label:x.exam)} &middot; ${esc(tabName(x.tab))}</b><br>${esc(x.text)}${x.matches.length?`<br><span class="small">Copies: ${x.matches.map(esc).join(", ")}</span>`:""}</div>`).join(""):`<div class="sr">No results</div>`;
+  $("sres").classList.add("open");
+},300)};
+$("sres").onclick=e=>{const s=e.target.closest(".sr[data-id]");if(!s)return;$("sres").classList.remove("open");goTo(s.dataset.e,s.dataset.t,s.dataset.id)};
+async function goTo(e,t,id){
+  S.e=e;S.t=t;S.open=null;closeView();renderExams();renderTabs();renderStats();await loadQs();
+  const el=document.querySelector(`.q[data-id="${id}"]`);
+  if(el){el.scrollIntoView({behavior:"smooth",block:"center"});openQ(id)}
+}
 $("dbtn").onclick=e=>{e.stopPropagation();$("menu").classList.toggle("open")};
-document.addEventListener("click",e=>{if(!$("menu").contains(e.target))$("menu").classList.remove("open")});
-async function start(){renderExams();renderTabs();try{await loadDrives();await loadQs()}catch(e){}}
+document.addEventListener("click",e=>{
+  if(!$("menu").contains(e.target))$("menu").classList.remove("open");
+  if(!$("sres").contains(e.target)&&e.target.id!=="sq")$("sres").classList.remove("open");
+});
+async function start(){renderExams();renderTabs();renderStats();try{await loadDrives();await loadQs();loadStats()}catch(e){}}
 if(TOKEN){$("login").hidden=true;start()}
 </script>
 </body>
