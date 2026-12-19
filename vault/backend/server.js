@@ -10,7 +10,9 @@ const Drive = model('Drive', new Schema({ label: String, refreshToken: String, f
 const Question = model('Question', new Schema({ exam: String, tab: String, text: String }, { timestamps: true }));
 const Attempt = model('Attempt', new Schema({
   questionId: { type: Schema.Types.ObjectId, index: true }, fileName: String,
-  driveId: Schema.Types.ObjectId, fileId: String, size: Number
+  driveId: Schema.Types.ObjectId, fileId: String, size: Number,
+  score: { type: Number, default: null }, maxScore: { type: Number, default: 10 }, words: { type: Number, default: 0 },
+  remarks: { type: String, default: '' }, status: { type: String, default: 'pending' }
 }, { timestamps: true }));
 
 // refresh tokens are stored encrypted (AES-256-GCM)
@@ -121,6 +123,66 @@ app.get('/api/pdf/:id', h(async (req, res) => {
   res.setHeader('Content-Type', 'application/pdf');
   r.data.pipe(res);
 }));
+
+// ---- delete / rename / feedback / search / stats ----
+async function dropFile(a) {
+  try { const { api } = await driveClient(a.driveId); await api.files.delete({ fileId: a.fileId }); } catch (e) {}
+}
+app.patch('/api/questions/:id', h(async (req, res) => {
+  const text = String(req.body.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Empty' });
+  res.json(await Question.findByIdAndUpdate(req.params.id, { text }, { new: true }));
+}));
+app.delete('/api/questions/:id', h(async (req, res) => {
+  const as = await Attempt.find({ questionId: req.params.id });
+  await Promise.all(as.map(dropFile));
+  await Attempt.deleteMany({ questionId: req.params.id });
+  await Question.findByIdAndDelete(req.params.id);
+  res.json({ ok: true });
+}));
+app.patch('/api/attempts/:id', h(async (req, res) => {
+  const a = await Attempt.findById(req.params.id);
+  if (!a) return res.status(404).json({ error: 'Not found' });
+  const b = req.body, set = {};
+  if (typeof b.fileName === 'string' && b.fileName.trim() && b.fileName.trim() !== a.fileName) {
+    set.fileName = b.fileName.trim();
+    try { const { api } = await driveClient(a.driveId);
+      await api.files.update({ fileId: a.fileId, requestBody: { name: set.fileName } }); } catch (e) {}
+  }
+  if ('score' in b) set.score = (b.score === '' || b.score == null) ? null : Number(b.score);
+  if ('maxScore' in b) set.maxScore = Number(b.maxScore) || 10;
+  if ('words' in b) set.words = Number(b.words) || 0;
+  if ('remarks' in b) set.remarks = String(b.remarks).slice(0, 2000);
+  if (['pending', 'reviewed'].includes(b.status)) set.status = b.status;
+  res.json(await Attempt.findByIdAndUpdate(a._id, set, { new: true }));
+}));
+app.delete('/api/attempts/:id', h(async (req, res) => {
+  const a = await Attempt.findById(req.params.id);
+  if (a) { await dropFile(a); await a.deleteOne(); }
+  res.json({ ok: true });
+}));
+app.get('/api/search', h(async (req, res) => {
+  const s = String(req.query.q || '').trim().slice(0, 60);
+  if (s.length < 2) return res.json([]);
+  const rx = new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  const att = await Attempt.find({ $or: [{ fileName: rx }, { remarks: rx }] }).limit(50).lean();
+  const qs = await Question.find({ $or: [{ text: rx }, { _id: { $in: att.map(a => a.questionId) } }] }).limit(30).lean();
+  const m = {}; att.forEach(a => { (m[a.questionId] = m[a.questionId] || []).push(a.fileName); });
+  res.json(qs.map(q => ({ _id: q._id, exam: q.exam, tab: q.tab, text: q.text, matches: (m[q._id] || []).slice(0, 3) })));
+}));
+app.get('/api/stats', h(async (req, res) => {
+  const ok = { $and: [{ $isNumber: '$score' }, { $isNumber: '$maxScore' }, { $gt: ['$maxScore', 0] }] };
+  res.json(await Attempt.aggregate([
+    { $lookup: { from: 'questions', localField: 'questionId', foreignField: '_id', as: 'q' } },
+    { $unwind: '$q' },
+    { $group: { _id: { exam: '$q.exam', tab: '$q.tab' }, n: { $sum: 1 },
+      reviewed: { $sum: { $cond: [{ $eq: ['$status', 'reviewed'] }, 1, 0] } },
+      words: { $sum: { $ifNull: ['$words', 0] } },
+      scoreSum: { $sum: { $cond: [ok, '$score', 0] } },
+      maxSum: { $sum: { $cond: [ok, '$maxScore', 0] } } } }
+  ]));
+}));
+app.get('/health', (_, res) => res.send('ok'));
 
 app.get('/', (_, res) => res.send('Vault API running'));
 app.listen(process.env.PORT || 3000);
