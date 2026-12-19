@@ -87,7 +87,7 @@ input[type=text],input[type=password]{font:inherit;font-weight:700;width:100%;pa
 <div id="toast"><span id="tmsg"></span><button class="btn" id="tact" hidden></button></div>
 <input type="file" id="file" accept="application/pdf" hidden>
 <script>
-const API="https://answerwriting.onrender.com"; // <-- put your Render URL here
+const API="https://answerwritng.onrender.com/"; // <-- put your Render URL here
 const EXAMS={upsc:{label:"UPSC Mains",tabs:["GS1","GS2","GS3","GS4","ESSAY","OPT"]},uppcs:{label:"UPPCS Mains",tabs:["GS1","GS2","GS3","GS4","ESSAY","GS5","GS6"]}};
 const tabName=t=>t==="OPT"?"Optional":t==="ESSAY"?"Essay":t.replace("GS","GS ");
 const special=(e,t)=>(e==="upsc"&&t==="OPT")||(e==="uppcs"&&(t==="GS5"||t==="GS6"));
